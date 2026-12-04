@@ -1,0 +1,1906 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SWE Batch-41 — Mighty 41 Farewell &amp; Memories Page Editor</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- jsPDF for Direct Single-Page A4 PDF Export -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&family=Dancing+Script:wght@500;600;700&family=Inter:wght@300;400;500;600;700&family=Montserrat:wght@400;500;600;700;800;900&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500&family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #0f172a;
+      color: #e2e8f0;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+    }
+
+    /* Dark Workspace Scrollbars */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #475569; }
+
+    /* Custom Range Sliders */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 5px;
+      background: #334155;
+      border-radius: 999px;
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #38bdf8;
+      cursor: pointer;
+      border: 2px solid #0f172a;
+      box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.45);
+      transition: transform 0.12s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.15); }
+
+    /* Exact A4 Canvas (794px x 1123px = 210mm x 297mm @ 96 DPI) */
+    #a4-page {
+      width: 794px;
+      height: 1123px;
+      position: relative;
+      background-color: #ffffff;
+      box-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.65);
+      overflow: hidden;
+      transform-origin: top center;
+      flex-shrink: 0;
+    }
+
+    /* Notched Ribbon Banner */
+    .ribbon-banner {
+      clip-path: polygon(
+        0% 0%,
+        100% 0%,
+        calc(100% - 14px) 50%,
+        100% 100%,
+        0% 100%,
+        14px 50%
+      );
+    }
+
+    /* Inline Editable Feedback */
+    [contenteditable="true"] {
+      outline: none;
+      transition: background-color 0.15s ease, box-shadow 0.15s ease;
+      border-radius: 4px;
+    }
+    [contenteditable="true"]:hover {
+      box-shadow: 0 0 0 1.5px rgba(56, 189, 248, 0.55);
+      background-color: rgba(56, 189, 248, 0.04);
+    }
+    [contenteditable="true"]:focus {
+      box-shadow: 0 0 0 2px rgba(14, 165, 233, 0.85);
+      background-color: rgba(56, 189, 248, 0.07);
+    }
+
+    /* Hover Remove Buttons on Memories Elements */
+    .removable-block .hover-remove-btn {
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.15s ease, transform 0.15s ease;
+      transform: translateY(-2px);
+    }
+    .removable-block:hover .hover-remove-btn,
+    .removable-block:focus-within .hover-remove-btn {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translateY(0);
+    }
+
+    /* Draggable Cursors */
+    .photo-draggable, .logo-draggable { cursor: grab; }
+    .photo-draggable:active, .logo-draggable:active { cursor: grabbing; }
+
+    /* Strict Single-Page A4 Print Styles */
+    @media print {
+      @page {
+        size: A4 portrait;
+        margin: 0;
+      }
+      html, body {
+        width: 210mm !important;
+        height: 297mm !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #ffffff !important;
+        overflow: hidden !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+      #app-shell, #top-toolbar, #left-sidebar, #toast-container, #confirm-modal, .no-print, .hover-remove-btn {
+        display: none !important;
+      }
+      #print-stage {
+        display: block !important;
+        position: fixed !important;
+        inset: 0 !important;
+        width: 210mm !important;
+        height: 297mm !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        overflow: hidden !important;
+        background: #ffffff !important;
+      }
+      #a4-page {
+        width: 210mm !important;
+        height: 297mm !important;
+        transform: none !important;
+        box-shadow: none !important;
+        margin: 0 !important;
+        page-break-after: avoid !important;
+        page-break-inside: avoid !important;
+      }
+      [contenteditable="true"] {
+        box-shadow: none !important;
+        background: transparent !important;
+      }
+      .hide-hint-on-print { display: none !important; }
+    }
+  </style>
+</head>
+<body class="h-screen w-screen flex flex-col select-none">
+
+  <!-- ==================== TOP TOOLBAR ==================== -->
+  <header id="top-toolbar" class="h-14 bg-slate-900 border-b border-slate-800 px-3 sm:px-4 flex items-center justify-between gap-2 shrink-0 z-30">
+    <!-- Brand -->
+    <div class="flex items-center gap-2.5 min-w-0">
+      <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-sky-500 to-amber-400 flex items-center justify-center text-slate-950 font-extrabold text-xs shadow-md shrink-0">
+        41
+      </div>
+      <div class="leading-tight truncate hidden sm:block">
+        <h1 class="text-sm font-semibold text-white tracking-tight truncate">SWE Batch-41 — Mighty 41</h1>
+        <p class="text-[11px] text-slate-400 truncate">Farewell &amp; Memories A4 Page Editor</p>
+      </div>
+    </div>
+
+    <!-- Multi-Friend Card Deck Controls -->
+    <div class="flex items-center gap-1 bg-slate-950/80 border border-slate-800 rounded-xl px-2 py-1">
+      <select id="card-switcher" class="bg-transparent text-xs font-medium text-slate-100 focus:outline-none max-w-[115px] sm:max-w-[160px] cursor-pointer pr-1" title="Switch Friend Card"></select>
+      <div class="w-px h-4 bg-slate-700 mx-0.5"></div>
+      <button id="btn-new-card" class="px-2 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 text-xs font-medium transition" title="New Friend Card">+ New</button>
+      <button id="btn-dup-card" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition" title="Duplicate Card (keeps logo & layout)">⧉ <span class="hidden xl:inline">Duplicate</span></button>
+      <button id="btn-del-card" class="px-2 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/25 text-rose-300 text-xs font-medium transition" title="Delete Card">✕</button>
+    </div>
+
+    <!-- Zoom & Export Controls -->
+    <div class="flex items-center gap-1.5">
+      <!-- Zoom -->
+      <div class="hidden lg:flex items-center gap-1 bg-slate-950/80 border border-slate-800 rounded-xl px-2 py-1 text-[11px]">
+        <button id="btn-zoom-fit" class="px-2 py-0.5 rounded-md bg-sky-500 text-slate-950 font-semibold transition">Fit</button>
+        <input id="inp-zoom-slider" type="range" min="35" max="140" value="75" class="w-20" title="Zoom Level" />
+        <span id="val-zoom-pct" class="text-slate-300 w-9 text-right font-mono">Fit</span>
+      </div>
+
+      <button id="btn-export-png" class="px-2.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold transition shadow-sm flex items-center gap-1.5" title="Download 3x High-Res PNG">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3"/></svg>
+        <span class="hidden sm:inline">Download PNG</span>
+        <span class="sm:hidden">PNG</span>
+      </button>
+
+      <button id="btn-export-pdf" class="px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-semibold transition shadow-sm flex items-center gap-1.5" title="Download Single-Page A4 PDF">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
+        <span>Download PDF (A4)</span>
+      </button>
+
+      <button id="btn-print" class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition flex items-center gap-1" title="Print Single-Page A4">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6v-8z"/></svg>
+        <span class="hidden md:inline">Print</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ==================== MAIN WORKSPACE ==================== -->
+  <div id="app-shell" class="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
+
+    <!-- LEFT INSPECTOR SIDEBAR (340px) -->
+    <aside id="left-sidebar" class="w-full md:w-[340px] bg-slate-900/95 border-b md:border-b-0 md:border-r border-slate-800 flex flex-col shrink-0 max-h-[42vh] md:max-h-none">
+      <!-- Tabs -->
+      <div class="grid grid-cols-4 gap-1 p-2 bg-slate-950/60 border-b border-slate-800 shrink-0">
+        <button data-tab="photo" class="tab-btn py-2 px-1 rounded-lg text-[11px] font-semibold transition bg-sky-500/20 text-sky-300 border border-sky-500/30">Photo &amp; Name</button>
+        <button data-tab="memories" class="tab-btn py-2 px-1 rounded-lg text-[11px] font-semibold transition text-slate-400 hover:text-slate-200 hover:bg-slate-800/70">Memories</button>
+        <button data-tab="logo" class="tab-btn py-2 px-1 rounded-lg text-[11px] font-semibold transition text-slate-400 hover:text-slate-200 hover:bg-slate-800/70">Logo</button>
+        <button data-tab="frame" class="tab-btn py-2 px-1 rounded-lg text-[11px] font-semibold transition text-slate-400 hover:text-slate-200 hover:bg-slate-800/70">Frame &amp; Style</button>
+      </div>
+
+      <!-- Scrollable Controls -->
+      <div class="flex-1 overflow-y-auto p-3.5 space-y-4 text-xs">
+
+        <!-- ========== TAB 1: PHOTO & NAME ========== -->
+        <div id="tab-photo" class="tab-panel space-y-3.5">
+          <!-- Photo Upload & Adjustments -->
+          <div class="bg-slate-950/60 border border-slate-800 rounded-xl p-3 space-y-3">
+            <div class="flex items-center justify-between">
+              <h2 class="text-[11px] font-bold uppercase tracking-wider text-sky-400">Circular Photo</h2>
+              <button id="btn-reset-photo" class="text-[11px] text-slate-400 hover:text-sky-300 transition">Reset Pan/Zoom</button>
+            </div>
+            <div class="flex gap-2">
+              <label for="inp-photo-file" class="flex-1 py-2 px-3 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 font-medium text-center cursor-pointer transition">
+                Upload Friend Photo
+              </label>
+              <input id="inp-photo-file" type="file" accept="image/*" class="hidden" />
+              <button id="btn-remove-photo" class="px-3 py-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 font-medium transition">Remove</button>
+            </div>
+            <div class="space-y-2">
+              <div>
+                <div class="flex justify-between text-[11px] text-slate-400 mb-1"><span>Photo Zoom</span><span id="val-photo-zoom">100%</span></div>
+                <input id="inp-photo-zoom" type="range" min="100" max="300" value="100" class="w-full" />
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <div class="flex justify-between text-[11px] text-slate-400 mb-1"><span>Pan X</span><span id="val-photo-x">0px</span></div>
+                  <input id="inp-photo-x" type="range" min="-140" max="140" value="0" class="w-full" />
+                </div>
+                <div>
+                  <div class="flex justify-between text-[11px] text-slate-400 mb-1"><span>Pan Y</span><span id="val-photo-y">0px</span></div>
+                  <input id="inp-photo-y" type="range" min="-140" max="140" value="0" class="w-full" />
+                </div>
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2 pt-1.5 border-t border-slate-800/80">
+              <div>
+                <div class="flex justify-between text-[11px] text-slate-400 mb-1"><span>Left ↔ Right</span><span id="val-profile-x">178px</span></div>
+                <input id="inp-profile-x" type="range" min="145" max="280" value="178" class="w-full" />
+              </div>
+              <div>
+                <div class="flex justify-between text-[11px] text-slate-400 mb-1"><span>Up ↕ Down</span><span id="val-profile-y">178px</span></div>
+                <input id="inp-profile-y" type="range" min="145" max="260" value="178" class="w-full" />
+              </div>
+            </div>
+            <div class="flex items-center justify-between pt-1">
+              <div class="flex items-center gap-2">
+                <label class="text-[11px] text-slate-400">Ring Color</label>
+                <input id="inp-ring-color" type="color" value="#364952" class="w-8 h-6 rounded bg-slate-900 border border-slate-700 cursor-pointer p-0.5" />
+              </div>
+              <span class="text-[10px] text-slate-500">Drag inside circle to pan</span>
+            </div>
+          </div>
+
+          <!-- Curved Bottom Text -->
+          <div class="bg-slate-950/60 border border-slate-800 rounded-xl p-3 space-y-2.5">
+            <h2 class="text-[11px] font-bold uppercase tracking-wider text-sky-400">Curved Bottom Caption</h2>
+            <input id="inp-curved-text" type="text" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 focus:border-sky-500 focus:outline-none" />
+            <div>
+              <div class="flex justify-between text-[11px] text-slate-400 mb-1"><span>Text Distance from Circle</span><span id="val-curved-radius">132px</span></div>
+              <input id="inp-curved-radius" type="range" min="120" max="156" value="132" class="w-full" />
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <div class="flex justify-between text-[11px] text-slate-400 mb-1"><span>Font Size</span><span id="val-curved-size">15.5px</span></div>
+                <input id="inp-curved-size" type="range" min="11" max="21" step="0.5" value="15.5" class="w-full" />
+              </div>
+              <div>
+                <label class="text-[11px] text-slate-400 block mb-1">Color</label>
+                <input id="inp-curved-color" type="color" value="#1E293B" class="w-full h-7 rounded-lg bg-slate-900 border border-slate-700 cursor-pointer p-0.5" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Name & Title -->
+          <div class="bg-slate-950/60 border border-slate-800 rounded-xl p-3 space-y-2.5">
+            <h2 class="text-[11px] font-bold uppercase tracking-wider text-sky-400">Name &amp; Title</h2>
+            <input id="inp-name-title" type="text" placeholder="NAME & TITLE" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 focus:border-sky-500 focus:outline-none" />
+            <input id="inp-name-sub" type="text" placeholder="Subtitle / ID (Optional)" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 focus:border-sky-500 focus:outline-none" />
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <div class="flex justify-between text-[11px] text-slate-400 mb-1"><span>Y-Offset</span><span id="val-name-offset">18px</span></div>
+                <input id="inp-name-offset" type="range" min="4" max="60" value="18" class="w-full" />
+              </div>
+              <div>
+                <div class="flex justify-between text-[11px] text-slate-400 mb-1"><span>Font Size</span><span id="val-name-size">15px</span></div>
+                <input id="inp-name-size" type="range" min="11" max="24" value="15" class="w-full" />
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="text-[11px] text-slate-400 block mb-1">Text Color</label>
+                <input id="inp-name-color" type="color" value="#2D3A40" class="w-full h-7 rounded-lg bg-slate-900 border border-slate-700 cursor-pointer p-0.5" />
+              </div>
+              <div class="flex items-end pb-1">
+                <label class="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
+                  <input id="inp-divider-show" type="checkbox" checked class="rounded accent-sky-500" />
+                  <span>Show Divider Line</span>
+                </label>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ========== TAB 2: MEMORIES ========== -->
+        <div id="tab-memories" class="tab-panel hidden space-y-3.5">
+          <!-- Master Remove / Restore Memories Section -->
+          <div class="bg-slate-950/60 border border-slate-800 rounded-xl p-3 space-y-2.5">
+            <button id="btn-toggle-memories-all" class="w-full py-2 px-3 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 font-semibold text-xs transition">
+              Remove Memories Section
+            </button>
+            <div class="grid grid-cols-2 gap-2 pt-1">
+              <label class="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
+                <input id="inp-show-ribbon" type="checkbox" checked class="rounded accent-sky-500" />
+                <span>Show Ribbon Banner</span>
+              </label>
+              <label class="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
+                <input id="inp-show-msg" type="checkbox" checked class="rounded accent-sky-500" />
+                <span>Show Message Area</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Ribbon Banner -->
+          <div class="bg-slate-950/60 border border-slate-800 rounded-xl p-3 space-y-2.5">
+            <h2 class="text-[11px] font-bold uppercase tracking-wider text-sky-400">Farewell Ribbon Banner</h2>
+            <input id="inp-ribbon-text" type="text" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 focus:border-sky-500 focus:outline-none" />
+            <div>
+              <div class="flex justify-between text-[11px] text-slate-400 mb-1"><span>Ribbon Position (Y)</span><span id="val-ribbon-y">128px</span></div>
+              <input id="inp-ribbon-y" type="range" min="72" max="250" value="128" class="w-full" />
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="text-[11px] text-slate-400 block mb-1">Ribbon Color</label>
+                <input id="inp-ribbon-bg" type="color" value="#E6E9EC" class="w-full h-7 rounded-lg bg-slate-900 border border-slate-700 cursor-pointer p-0.5" />
+              </div>
+              <div>
+                <label class="text-[11px] text-slate-400 block mb-1">Text Color</label>
+                <input id="inp-ribbon-color" type="color" value="#242F35" class="w-full h-7 rounded-lg bg-slate-900 border border-slate-700 cursor-pointer p-0.5" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Main Message Area -->
+          <div class="bg-slate-950/60 border border-slate-800 rounded-xl p-3 space-y-2.5">
+            <h2 class="text-[11px] font-bold uppercase tracking-wider text-sky-400">Message &amp; Handwriting Lines</h2>
+            <textarea id="inp-msg-text" rows="4" placeholder="Write farewell memories here, or leave blank for handwritten notes..." class="w-full px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 focus:border-sky-500 focus:outline-none resize-y"></textarea>
+            <div>
+              <div class="flex justify-between text-[11px] text-slate-400 mb-1"><span>Message Position (Y)</span><span id="val-msg-y">398px</span></div>
+              <input id="inp-msg-y" type="range" min="350" max="500" value="398" class="w-full" />
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="text-[11px] text-slate-400 block mb-1">Font Family</label>
+                <select id="inp-msg-font" class="w-full px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 focus:outline-none">
+                  <option value="'Inter', sans-serif">Inter</option>
+                  <option value="'Poppins', sans-serif">Poppins</option>
+                  <option value="'Playfair Display', serif">Playfair Display</option>
+                  <option value="'Caveat', cursive">Caveat (Handwritten)</option>
+                  <option value="'Dancing Script', cursive">Dancing Script</option>
+                </select>
+              </div>
+              <div>
+                <label class="text-[11px] text-slate-400 block mb-1">Writing Lines</label>
+                <select id="inp-lines-style" class="w-full px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 focus:outline-none">
+                  <option value="none">None</option>
+                  <option value="solid">Light Lines</option>
+                  <option value="dotted">Dotted Lines</option>
+                </select>
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <div class="flex justify-between text-[11px] text-slate-400 mb-1"><span>Font Size</span><span id="val-msg-size">17px</span></div>
+                <input id="inp-msg-size" type="range" min="12" max="28" value="17" class="w-full" />
+              </div>
+              <div>
+                <label class="text-[11px] text-slate-400 block mb-1">Text Color</label>
+                <input id="inp-msg-color" type="color" value="#334155" class="w-full h-7 rounded-lg bg-slate-900 border border-slate-700 cursor-pointer p-0.5" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ========== TAB 3: LOGO (SEAMLESS PAGE BLENDING) ========== -->
+        <div id="tab-logo" class="tab-panel hidden space-y-3.5">
+          <div class="bg-slate-950/60 border border-slate-800 rounded-xl p-3 space-y-3">
+            <div class="flex items-center justify-between">
+              <h2 class="text-[11px] font-bold uppercase tracking-wider text-sky-400">Bottom-Right Logo</h2>
+              <label class="flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
+                <input id="inp-logo-show" type="checkbox" checked class="rounded accent-sky-500" />
+                <span>Visible</span>
+              </label>
+            </div>
+
+            <!-- Mode Selector -->
+            <div class="grid grid-cols-2 gap-1.5 bg-slate-900 p-1 rounded-lg border border-slate-800">
+              <button id="btn-logo-mode-png" class="py-1.5 rounded-md text-[11px] font-semibold transition bg-sky-500 text-slate-950">Custom PNG / Image</button>
+              <button id="btn-logo-mode-svg" class="py-1.5 rounded-md text-[11px] font-semibold transition text-slate-400 hover:text-white">Built-in Emblem</button>
+            </div>
+
+            <!-- Custom PNG / JFIF / JPG Upload -->
+            <div id="logo-png-controls" class="space-y-2.5">
+              <label for="inp-logo-file" id="logo-dropzone" class="block border border-dashed border-sky-500/60 hover:border-sky-400 bg-sky-500/10 rounded-xl p-3.5 text-center cursor-pointer transition">
+                <p class="text-sky-300 font-semibold text-xs">Click or Drop Mighty 41 Logo</p>
+                <p class="text-[10px] text-slate-400 mt-0.5">Supports PNG, JFIF, JPG • Auto-blends with page</p>
+              </label>
+              <input id="inp-logo-file" type="file" accept="image/*" class="hidden" />
+              <div class="flex items-center justify-between">
+                <label class="flex items-center gap-2 text-[11px] text-emerald-300 font-medium cursor-pointer">
+                  <input id="inp-logo-remove-bg" type="checkbox" checked class="rounded accent-emerald-500" />
+                  <span>Auto Remove White Background</span>
+                </label>
+                <button id="btn-clear-logo-png" class="text-[11px] text-rose-400 hover:text-rose-300">Clear</button>
+              </div>
+              <p class="text-[10px] text-slate-400 leading-relaxed">
+                Uses smart corner flood-fill + soft edge feathering to strip outer white backgrounds while keeping inner building walls intact.
+              </p>
+            </div>
+
+            <!-- Built-in Vector Emblem Controls -->
+            <div id="logo-svg-controls" class="hidden space-y-2">
+              <input id="inp-logo-uni" type="text" placeholder="University Name" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 focus:border-sky-500 focus:outline-none" />
+              <div class="grid grid-cols-2 gap-2">
+                <input id="inp-logo-batch" type="text" placeholder="SWE BATCH-41" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 focus:outline-none" />
+                <input id="inp-logo-num" type="text" placeholder="41" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 focus:outline-none" />
+              </div>
+              <input id="inp-logo-ribbon" type="text" placeholder="MIGHTY 41" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 focus:outline-none" />
+            </div>
+          </div>
+
+          <!-- Seamless Page Blending Controls -->
+          <div class="bg-slate-950/60 border border-sky-500/25 rounded-xl p-3 space-y-2.5">
+            <h2 class="text-[11px] font-bold uppercase tracking-wider text-sky-400">Seamless Page Blending</h2>
+
+            <div>
+              <label class="text-[11px] text-slate-400 block mb-1">Blend with Page</label>
+              <select id="inp-logo-blend" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 focus:border-sky-500 focus:outline-none">
+                <option value="multiply">Multiply (Seamless Paper Blend)</option>
+                <option value="normal">Normal (Transparent PNG)</option>
+                <option value="darken">Darken</option>
+              </select>
+            </div>
+
+            <div>
+              <div class="flex justify-between text-[11px] text-slate-400 mb-1"><span>Logo Opacity</span><span id="val-logo-opacity">92%</span></div>
+              <input id="inp-logo-opacity" type="range" min="20" max="100" value="92" class="w-full" />
+            </div>
+
+            <label class="flex items-center justify-between text-[11px] text-slate-300 cursor-pointer pt-0.5">
+              <span>Soft Drop Shadow (OFF for flat paper look)</span>
+              <input id="inp-logo-shadow" type="checkbox" class="rounded accent-sky-500" />
+            </label>
+
+            <div class="pt-2 border-t border-slate-800 space-y-2">
+              <div>
+                <div class="flex justify-between text-[11px] text-slate-400 mb-1"><span>Logo Size</span><span id="val-logo-size">200px</span></div>
+                <input id="inp-logo-size" type="range" min="110" max="320" value="200" class="w-full" />
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <div class="flex justify-between text-[11px] text-slate-400 mb-1"><span>Right Margin</span><span id="val-logo-right">64px</span></div>
+                  <input id="inp-logo-right" type="range" min="35" max="180" value="64" class="w-full" />
+                </div>
+                <div>
+                  <div class="flex justify-between text-[11px] text-slate-400 mb-1"><span>Bottom Margin</span><span id="val-logo-bottom">52px</span></div>
+                  <input id="inp-logo-bottom" type="range" min="30" max="160" value="52" class="w-full" />
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ========== TAB 4: FRAME & STYLE ========== -->
+        <div id="tab-frame" class="tab-panel hidden space-y-3.5">
+          <div class="bg-slate-950/60 border border-slate-800 rounded-xl p-3 space-y-3">
+            <h2 class="text-[11px] font-bold uppercase tracking-wider text-sky-400">Page &amp; Double Border</h2>
+            <div class="grid grid-cols-3 gap-2">
+              <div>
+                <label class="text-[10px] text-slate-400 block mb-1">Page Bg</label>
+                <input id="inp-page-bg" type="color" value="#FFFFFF" class="w-full h-7 rounded-lg bg-slate-900 border border-slate-700 cursor-pointer p-0.5" />
+              </div>
+              <div>
+                <label class="text-[10px] text-slate-400 block mb-1">Outer Navy</label>
+                <input id="inp-border-outer" type="color" value="#2C3E47" class="w-full h-7 rounded-lg bg-slate-900 border border-slate-700 cursor-pointer p-0.5" />
+              </div>
+              <div>
+                <label class="text-[10px] text-slate-400 block mb-1">Inner Gold</label>
+                <input id="inp-border-inner" type="color" value="#A69F78" class="w-full h-7 rounded-lg bg-slate-900 border border-slate-700 cursor-pointer p-0.5" />
+              </div>
+            </div>
+            <label class="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
+              <input id="inp-border-show" type="checkbox" checked class="rounded accent-sky-500" />
+              <span>Show Double Border Frame</span>
+            </label>
+          </div>
+
+          <div class="bg-slate-950/60 border border-slate-800 rounded-xl p-3 space-y-2.5">
+            <h2 class="text-[11px] font-bold uppercase tracking-wider text-sky-400">Corner Icons</h2>
+            <label class="flex items-center justify-between text-[11px] text-slate-300 cursor-pointer">
+              <span>Top-Left &lt;/&gt; Code Icon</span>
+              <input id="inp-icon-code-show" type="checkbox" checked class="rounded accent-sky-500" />
+            </label>
+            <label class="flex items-center justify-between text-[11px] text-slate-300 cursor-pointer">
+              <span>Top-Right Paper Plane</span>
+              <input id="inp-icon-plane-tr" type="checkbox" checked class="rounded accent-sky-500" />
+            </label>
+            <label class="flex items-center justify-between text-[11px] text-slate-300 cursor-pointer">
+              <span>Bottom-Right Paper Plane</span>
+              <input id="inp-icon-plane-br" type="checkbox" checked class="rounded accent-sky-500" />
+            </label>
+            <div class="pt-1 flex items-center justify-between">
+              <label class="text-[11px] text-slate-400">Icon Accent Color</label>
+              <input id="inp-icon-color" type="color" value="#1E293B" class="w-10 h-6 rounded bg-slate-900 border border-slate-700 cursor-pointer p-0.5" />
+            </div>
+          </div>
+
+          <button id="btn-reset-card" class="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium transition">
+            ↺ Reset Current Card to Default
+          </button>
+        </div>
+      </div>
+
+      <!-- Footer -->
+      <div class="px-3.5 py-2 bg-slate-950/80 border-t border-slate-800 text-[11px] text-slate-400 flex items-center justify-between">
+        <span>Drag photo or logo directly on page</span>
+        <span id="save-status" class="text-emerald-400 font-medium">Saved</span>
+      </div>
+    </aside>
+
+    <!-- RIGHT CANVAS WORKSPACE -->
+    <main id="canvas-viewport" class="flex-1 bg-slate-950 overflow-auto flex justify-center items-start p-4 sm:p-8 relative">
+      <div id="canvas-scale-wrapper" class="relative flex justify-center">
+
+        <!-- ==================== EXACT A4 PAGE (794px x 1123px) ==================== -->
+        <div id="a4-page">
+
+          <!-- 1. DOUBLE DECORATIVE BORDER FRAME -->
+          <svg id="el-border-svg" class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 794 1123" fill="none">
+            <g id="el-border-outer" stroke="#2C3E47" stroke-width="1.8" stroke-linecap="square">
+              <line x1="102" y1="28" x2="704" y2="28" />
+              <line x1="766" y1="92" x2="766" y2="1032" />
+              <line x1="28" y1="1095" x2="696" y2="1095" />
+              <line x1="28" y1="92" x2="28" y2="1095" />
+            </g>
+            <g id="el-border-inner" stroke="#A69F78" stroke-width="1.35" stroke-linecap="square">
+              <line x1="102" y1="36" x2="704" y2="36" />
+              <line x1="758" y1="92" x2="758" y2="1032" />
+              <line x1="36" y1="1087" x2="696" y2="1087" />
+              <line x1="36" y1="92" x2="36" y2="1087" />
+            </g>
+          </svg>
+
+          <!-- 2. TOP-LEFT </> ICON -->
+          <div id="el-icon-code" class="absolute top-[22px] left-[22px] w-[72px] h-[54px] flex items-center justify-center pointer-events-none">
+            <span id="el-icon-code-span" class="font-mono font-normal text-[36px] tracking-tighter leading-none text-[#1E293B]">&lt;/&gt;</span>
+          </div>
+
+          <!-- 3. TOP-RIGHT PAPER PLANE -->
+          <svg id="el-icon-plane-tr" class="absolute top-[18px] right-[20px] w-[76px] h-[68px] pointer-events-none" viewBox="0 0 80 72" fill="none">
+            <path class="plane-stroke" d="M 8 60 C 16 58, 22 50, 17 44 C 13 40, 8 46, 13 51 C 20 57, 32 50, 40 42" stroke="#1E293B" stroke-width="1.3" stroke-dasharray="3 3" stroke-linecap="round" />
+            <path class="plane-stroke" d="M 28 24 L 74 8 L 56 48 L 43 37 L 28 24 Z" stroke="#1E293B" stroke-width="1.6" stroke-linejoin="round" fill="#ffffff" />
+            <path class="plane-stroke" d="M 74 8 L 43 37 L 42 46 L 49 42" stroke="#1E293B" stroke-width="1.4" stroke-linejoin="round" />
+          </svg>
+
+          <!-- 4. BOTTOM-RIGHT PAPER PLANE -->
+          <svg id="el-icon-plane-br" class="absolute bottom-[16px] right-[18px] w-[76px] h-[66px] pointer-events-none" viewBox="0 0 80 72" fill="none">
+            <path class="plane-stroke" d="M 8 58 C 16 56, 22 48, 17 42 C 13 38, 8 44, 13 49 C 20 55, 32 48, 40 40" stroke="#1E293B" stroke-width="1.3" stroke-dasharray="3 3" stroke-linecap="round" />
+            <path class="plane-stroke" d="M 28 24 L 74 8 L 56 48 L 43 37 L 28 24 Z" stroke="#1E293B" stroke-width="1.6" stroke-linejoin="round" fill="#ffffff" />
+            <path class="plane-stroke" d="M 74 8 L 43 37 L 42 46 L 49 42" stroke="#1E293B" stroke-width="1.4" stroke-linejoin="round" />
+          </svg>
+
+          <!-- 5. PROFILE BLOCK (Centered at profileX=178, profileY=178) -->
+          <div id="photo-unified-container" class="absolute w-[340px] h-[340px]" style="left: 8px; top: 8px;">
+            <!-- Inner Circular Photo Mask (diameter 192px, radius 96px, centered at 170,170) -->
+            <div id="photo-dropzone" class="absolute top-[74px] left-[74px] w-[192px] h-[192px] rounded-full bg-[#242F35] overflow-hidden cursor-pointer flex items-center justify-center group z-10" title="Click or drop friend photo">
+              <img id="el-photo-img" src="" alt="Friend Photo" class="hidden absolute max-w-none select-none photo-draggable" draggable="false" />
+              <div id="el-photo-placeholder" class="flex flex-col items-center justify-center text-slate-400/80 pointer-events-none transition group-hover:text-sky-300 hide-hint-on-print">
+                <svg class="w-14 h-14 mb-1 opacity-60" fill="currentColor" viewBox="0 0 24 24">
+                  <path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z" />
+                </svg>
+                <span class="text-[10px] font-medium tracking-wide">Click or Drop Photo</span>
+              </div>
+            </div>
+
+            <!-- Concentric Double Ring + Curved Caption (Zero Overlap) -->
+            <svg class="absolute inset-0 w-[340px] h-[340px] pointer-events-none overflow-visible z-20" viewBox="0 0 340 340">
+              <defs>
+                <path id="captionArcPath" d="M 38,170 A 132,132 0 0,0 302,170" />
+              </defs>
+              <circle id="el-inner-ring" cx="170" cy="170" r="96" fill="none" stroke="#364952" stroke-width="1.5" />
+              <circle cx="170" cy="170" r="99.5" fill="none" stroke="#FFFFFF" stroke-width="5.5" />
+              <circle id="el-outer-ring" cx="170" cy="170" r="105" fill="none" stroke="#364952" stroke-width="4.5" />
+              <text id="el-curved-text-node" fill="#1E293B" font-size="15.5" font-family="Inter, sans-serif" font-weight="500" letter-spacing="0.4">
+                <textPath id="el-curved-textpath" href="#captionArcPath" startOffset="50%" text-anchor="middle">Write your untold words...</textPath>
+              </text>
+            </svg>
+          </div>
+
+          <!-- 6. DIVIDER LINE & NAME / TITLE -->
+          <div id="el-name-wrapper" class="absolute w-[250px] flex flex-col items-center text-center z-20" style="left: 53px; top: 328px;">
+            <div id="el-name-divider" class="w-[210px] h-[1px] bg-[#CBD5E1] mb-[8px]"></div>
+            <div id="el-name-title" contenteditable="true" spellcheck="false" class="w-full px-2 py-0.5 uppercase tracking-[0.14em] font-medium text-[#2D3A40] leading-snug" style="font-family: 'Montserrat', sans-serif; font-size: 15px;">NAME &amp; TITLE</div>
+            <div id="el-name-sub" contenteditable="true" spellcheck="false" class="w-full px-2 text-xs text-slate-500 mt-0.5 tracking-wide leading-snug empty:hidden"></div>
+          </div>
+
+          <!-- 7. REMOVABLE FAREWELL & MEMORIES RIBBON BANNER -->
+          <div id="el-ribbon-wrapper" class="removable-block absolute left-[352px] w-[372px] flex items-center justify-center z-20" style="top: 128px;">
+            <button id="btn-hover-remove-ribbon" class="hover-remove-btn no-print absolute -top-6 right-0 px-2 py-0.5 rounded-md bg-rose-500 hover:bg-rose-400 text-white text-[10px] font-semibold shadow-md z-30" title="Remove Ribbon Banner">× Remove</button>
+            <div id="el-ribbon-box" class="ribbon-banner w-full bg-[#E6E9EC] px-7 h-[44px] flex items-center justify-center">
+              <div id="el-ribbon-text" contenteditable="true" spellcheck="false" class="text-center uppercase font-medium tracking-[2.2px] text-[#242F35] w-full leading-none" style="font-family: 'Montserrat', sans-serif; font-size: 20px;">FAREWELL &amp; MEMORIES</div>
+            </div>
+          </div>
+
+          <!-- 8. REMOVABLE MAIN MEMORIES / MESSAGE AREA -->
+          <div id="el-message-wrapper" class="removable-block absolute left-[64px] w-[666px] h-[480px] z-10" style="top: 398px;">
+            <button id="btn-hover-remove-msg" class="hover-remove-btn no-print absolute -top-6 right-0 px-2 py-0.5 rounded-md bg-rose-500 hover:bg-rose-400 text-white text-[10px] font-semibold shadow-md z-30" title="Remove Message Area">× Remove</button>
+            <div id="el-handwriting-lines" class="hidden absolute inset-0 pointer-events-none"></div>
+            <div id="el-message-text" contenteditable="true" spellcheck="false" class="relative w-full h-full px-2 py-1 text-[#334155] whitespace-pre-wrap break-words overflow-hidden" style="font-family: 'Inter', sans-serif; font-size: 17px; line-height: 1.85; text-align: left;"></div>
+          </div>
+
+          <!-- 9. BOTTOM-RIGHT SEAMLESS LOGO CONTAINER -->
+          <div id="el-logo-container" class="absolute flex items-center justify-center z-20 logo-draggable" style="right: 64px; bottom: 52px; width: 200px; height: 200px; opacity: 0.92; mix-blend-mode: multiply;" title="Drag to reposition logo">
+            <!-- Mode A: Custom Uploaded Logo Image -->
+            <img id="el-logo-png" src="" alt="Mighty 41 Logo" class="hidden max-w-full max-h-full object-contain pointer-events-none" draggable="false" />
+
+            <!-- Mode B: Built-in DIU SWE Batch-41 Mighty 41 Vector Emblem -->
+            <svg id="el-logo-svg" class="w-full h-full pointer-events-none" viewBox="0 0 260 260" fill="none">
+              <defs>
+                <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#FFF3B0" />
+                  <stop offset="35%" stop-color="#EAB308" />
+                  <stop offset="70%" stop-color="#B45309" />
+                  <stop offset="100%" stop-color="#FDE047" />
+                </linearGradient>
+                <linearGradient id="blueGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stop-color="#0284C7" />
+                  <stop offset="50%" stop-color="#1E3A8A" />
+                  <stop offset="100%" stop-color="#0F172A" />
+                </linearGradient>
+                <linearGradient id="skyGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stop-color="#38BDF8" />
+                  <stop offset="100%" stop-color="#E0F2FE" />
+                </linearGradient>
+                <clipPath id="emblemCircleClip">
+                  <circle cx="130" cy="128" r="76" />
+                </clipPath>
+                <path id="logoUniArc" d="M 32,132 A 98,98 0 0,1 228,132" />
+                <path id="logoBatchArc" d="M 48,132 A 82,82 0 0,1 212,132" />
+              </defs>
+              <g fill="url(#goldGrad)" stroke="#78350F" stroke-width="1.2">
+                <path d="M 52 155 C 24 148, 12 122, 16 96 C 24 110, 36 114, 52 116 C 32 122, 22 132, 22 142 C 34 140, 44 142, 54 144 Z" />
+                <path d="M 55 168 C 30 166, 18 148, 22 128 C 32 138, 42 142, 56 144 Z" />
+                <path d="M 208 155 C 236 148, 248 122, 244 96 C 236 110, 224 114, 208 116 C 228 122, 238 132, 238 142 C 226 140, 216 142, 206 144 Z" />
+                <path d="M 205 168 C 230 166, 242 148, 238 128 C 228 138, 218 142, 204 144 Z" />
+              </g>
+              <text x="30" y="92" fill="#EAB308" font-size="13">★</text>
+              <text x="218" y="92" fill="#EAB308" font-size="13">★</text>
+              <text x="26" y="182" fill="#B45309" font-family="monospace" font-weight="800" font-size="14">&lt;/&gt;</text>
+              <circle cx="222" cy="178" r="7" stroke="#B45309" stroke-width="2.5" stroke-dasharray="3 2" fill="none" />
+              <circle cx="130" cy="128" r="82" fill="url(#blueGrad)" stroke="url(#goldGrad)" stroke-width="4" />
+              <g clip-path="url(#emblemCircleClip)">
+                <rect x="50" y="48" width="160" height="160" fill="url(#skyGrad)" />
+                <rect x="64" y="88" width="52" height="95" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1" />
+                <rect x="70" y="96" width="10" height="70" fill="#1D4ED8" opacity="0.75" />
+                <rect x="86" y="96" width="10" height="70" fill="#1D4ED8" opacity="0.75" />
+                <rect x="102" y="96" width="8" height="70" fill="#0284C7" opacity="0.85" />
+                <rect x="116" y="78" width="76" height="105" fill="#F1F5F9" stroke="#94A3B8" stroke-width="1" />
+                <rect x="122" y="82" width="64" height="11" fill="#1E3A8A" />
+                <rect x="124" y="98" width="60" height="8" fill="#0369A1" opacity="0.8" />
+                <rect x="124" y="112" width="60" height="8" fill="#0369A1" opacity="0.8" />
+                <rect x="124" y="126" width="60" height="8" fill="#0369A1" opacity="0.8" />
+                <path d="M 112 140 Q 150 128 188 140 L 185 148 Q 150 137 115 148 Z" fill="#C2410C" />
+                <circle cx="76" cy="176" r="18" fill="#15803D" />
+                <circle cx="96" cy="180" r="16" fill="#16A34A" />
+                <circle cx="114" cy="184" r="14" fill="#22C55E" />
+              </g>
+              <text id="el-logo-svg-num" x="130" y="156" text-anchor="middle" font-family="Montserrat, sans-serif" font-weight="900" font-size="68" fill="url(#blueGrad)" stroke="url(#goldGrad)" stroke-width="3.5" paint-order="stroke">41</text>
+              <text fill="#1E3A8A" stroke="#FFFFFF" stroke-width="2.5" paint-order="stroke" font-family="Montserrat, sans-serif" font-weight="800" font-size="11.2" letter-spacing="0.8">
+                <textPath id="el-logo-svg-uni" href="#logoUniArc" startOffset="50%" text-anchor="middle">DAFFODIL INTERNATIONAL UNIVERSITY</textPath>
+              </text>
+              <text fill="#FDE047" stroke="#0F172A" stroke-width="2.5" paint-order="stroke" font-family="Montserrat, sans-serif" font-weight="800" font-size="12.5" letter-spacing="1.2">
+                <textPath id="el-logo-svg-batch" href="#logoBatchArc" startOffset="50%" text-anchor="middle">SWE BATCH-41</textPath>
+              </text>
+              <g>
+                <path d="M 38 194 L 66 194 L 66 218 L 38 218 L 48 206 Z" fill="#1E3A8A" stroke="url(#goldGrad)" stroke-width="2" />
+                <path d="M 222 194 L 194 194 L 194 218 L 222 218 L 212 206 Z" fill="#1E3A8A" stroke="url(#goldGrad)" stroke-width="2" />
+                <path d="M 56 186 Q 130 198 204 186 L 200 218 Q 130 230 60 218 Z" fill="url(#blueGrad)" stroke="url(#goldGrad)" stroke-width="2.8" />
+                <text id="el-logo-svg-ribbon" x="130" y="211" text-anchor="middle" font-family="Montserrat, sans-serif" font-weight="900" font-size="19" letter-spacing="1.5" fill="url(#goldGrad)">MIGHTY 41</text>
+              </g>
+            </svg>
+          </div>
+
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Dedicated Print Container -->
+  <div id="print-stage" class="hidden"></div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Custom Confirm Modal -->
+  <div id="confirm-modal" class="hidden fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4">
+      <h3 id="confirm-title" class="text-sm font-bold text-white">Confirm</h3>
+      <p id="confirm-desc" class="text-xs text-slate-300 leading-relaxed"></p>
+      <div class="flex justify-end gap-2">
+        <button id="confirm-cancel" class="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium">Cancel</button>
+        <button id="confirm-ok" class="px-3.5 py-1.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-semibold">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== APPLICATION LOGIC & 3x CANVAS EXPORT ENGINE ==================== -->
+  <script>
+    (function () {
+      const STORAGE_KEY = 'mighty41_farewell_editor_v4';
+      const A4_W = 794;
+      const A4_H = 1123;
+
+      function createDefaultCard(label = 'Friend 1') {
+        return {
+          id: 'card_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          label,
+          profileX: 178,
+          profileY: 178,
+          photo: {
+            src: '',
+            zoom: 100,
+            x: 0,
+            y: 0,
+            ringColor: '#364952'
+          },
+          curved: {
+            text: 'Write your untold words...',
+            radius: 132,
+            size: 15.5,
+            color: '#1E293B'
+          },
+          name: {
+            title: 'NAME & TITLE',
+            sub: '',
+            offsetY: 18,
+            size: 15,
+            color: '#2D3A40',
+            dividerShow: true
+          },
+          ribbon: {
+            show: true,
+            text: 'FAREWELL & MEMORIES',
+            y: 128,
+            bg: '#E6E9EC',
+            color: '#242F35'
+          },
+          memories: {
+            show: true,
+            text: '',
+            y: 398,
+            font: "'Inter', sans-serif",
+            linesStyle: 'none', // 'none' | 'solid' | 'dotted'
+            size: 17,
+            color: '#334155'
+          },
+          logo: {
+            show: true,
+            mode: 'svg', // 'png' | 'svg' (switches to 'png' automatically on upload)
+            rawSrc: '',
+            processedSrc: '',
+            removeWhiteBg: true,
+            blendMode: 'multiply', // 'multiply' | 'normal' | 'darken'
+            opacity: 92,
+            shadow: false,
+            size: 200,
+            right: 64,
+            bottom: 52,
+            uni: 'DAFFODIL INTERNATIONAL UNIVERSITY',
+            batch: 'SWE BATCH-41',
+            num: '41',
+            ribbon: 'MIGHTY 41'
+          },
+          frame: {
+            pageBg: '#FFFFFF',
+            borderOuter: '#2C3E47',
+            borderInner: '#A69F78',
+            borderShow: true,
+            codeShow: true,
+            planeTR: true,
+            planeBR: true,
+            iconColor: '#1E293B'
+          }
+        };
+      }
+
+      let state = { activeId: null, cards: [], zoomMode: 'fit', zoomPct: 75 };
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && Array.isArray(parsed.cards) && parsed.cards.length > 0) {
+              state = parsed;
+              if (!state.cards.find(c => c.id === state.activeId)) state.activeId = state.cards[0].id;
+              return;
+            }
+          }
+        } catch (err) { console.warn('Load failed:', err); }
+        const first = createDefaultCard('Friend 1');
+        state.cards = [first];
+        state.activeId = first.id;
+      }
+
+      const saveStatusEl = document.getElementById('save-status');
+      let saveTimer = null;
+      function saveState() {
+        clearTimeout(saveTimer);
+        saveStatusEl.textContent = 'Saving...';
+        saveStatusEl.className = 'text-amber-400 font-medium';
+        saveTimer = setTimeout(() => {
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+            saveStatusEl.textContent = 'Saved';
+            saveStatusEl.className = 'text-emerald-400 font-medium';
+          } catch (err) {
+            saveStatusEl.textContent = 'Storage Limit';
+            saveStatusEl.className = 'text-rose-400 font-medium';
+          }
+        }, 250);
+      }
+
+      function currentCard() {
+        return state.cards.find(c => c.id === state.activeId) || state.cards[0];
+      }
+
+      // Toast & Confirm Utilities
+      function showToast(msg, type = 'info') {
+        const container = document.getElementById('toast-container');
+        const toast = document.createElement('div');
+        const styles = {
+          info: 'bg-slate-800 border-sky-500/40 text-slate-100',
+          success: 'bg-emerald-950 border-emerald-500/50 text-emerald-200',
+          warn: 'bg-amber-950 border-amber-500/50 text-amber-200',
+          error: 'bg-rose-950 border-rose-500/50 text-rose-200'
+        };
+        toast.className = `px-3.5 py-2 rounded-xl border text-xs font-medium shadow-xl transition-all duration-300 ${styles[type] || styles.info}`;
+        toast.textContent = msg;
+        container.appendChild(toast);
+        setTimeout(() => {
+          toast.style.opacity = '0';
+          toast.style.transform = 'translateY(6px)';
+          setTimeout(() => toast.remove(), 300);
+        }, 2800);
+      }
+
+      function showConfirm(title, desc, onConfirm) {
+        const modal = document.getElementById('confirm-modal');
+        document.getElementById('confirm-title').textContent = title;
+        document.getElementById('confirm-desc').textContent = desc;
+        modal.classList.remove('hidden');
+        const ok = document.getElementById('confirm-ok');
+        const cancel = document.getElementById('confirm-cancel');
+        function close() {
+          modal.classList.add('hidden');
+          ok.removeEventListener('click', yes);
+          cancel.removeEventListener('click', close);
+        }
+        function yes() { close(); onConfirm(); }
+        ok.addEventListener('click', yes);
+        cancel.addEventListener('click', close);
+      }
+
+      // ==================== CLIENT-SIDE SMART WHITE BACKGROUND REMOVAL ====================
+      // Corner flood-fill + soft edge feathering: strips outer white/off-white bg while preserving inner building white walls!
+      function processLogoWhiteBgRemoval(dataUrl) {
+        return new Promise((resolve) => {
+          const img = new Image();
+          img.crossOrigin = 'anonymous';
+          img.onload = () => {
+            const maxDim = 900;
+            let w = img.naturalWidth || img.width;
+            let h = img.naturalHeight || img.height;
+            if (w > maxDim || h > maxDim) {
+              const ratio = Math.min(maxDim / w, maxDim / h);
+              w = Math.round(w * ratio);
+              h = Math.round(h * ratio);
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, w, h);
+
+            const imgData = ctx.getImageData(0, 0, w, h);
+            const data = imgData.data;
+            const visited = new Uint8Array(w * h);
+            const queue = new Int32Array(w * h);
+            let head = 0, tail = 0;
+
+            function isOuterWhite(idx4) {
+              const r = data[idx4], g = data[idx4 + 1], b = data[idx4 + 2], a = data[idx4 + 3];
+              if (a < 20) return true;
+              const minC = Math.min(r, g, b);
+              const maxC = Math.max(r, g, b);
+              const sat = maxC - minC;
+              return minC >= 224 && sat <= 28;
+            }
+
+            // Seed from all 4 border edges
+            for (let x = 0; x < w; x++) {
+              const topIdx = x;
+              if (!visited[topIdx] && isOuterWhite(topIdx * 4)) { visited[topIdx] = 1; queue[tail++] = topIdx; }
+              const botIdx = (h - 1) * w + x;
+              if (!visited[botIdx] && isOuterWhite(botIdx * 4)) { visited[botIdx] = 1; queue[tail++] = botIdx; }
+            }
+            for (let y = 0; y < h; y++) {
+              const leftIdx = y * w;
+              if (!visited[leftIdx] && isOuterWhite(leftIdx * 4)) { visited[leftIdx] = 1; queue[tail++] = leftIdx; }
+              const rightIdx = y * w + (w - 1);
+              if (!visited[rightIdx] && isOuterWhite(rightIdx * 4)) { visited[rightIdx] = 1; queue[tail++] = rightIdx; }
+            }
+
+            // BFS flood-fill
+            while (head < tail) {
+              const cur = queue[head++];
+              data[cur * 4 + 3] = 0; // Transparent
+              const cx = cur % w;
+              const cy = (cur - cx) / w;
+
+              if (cx > 0) {
+                const n = cur - 1;
+                if (!visited[n] && isOuterWhite(n * 4)) { visited[n] = 1; queue[tail++] = n; }
+              }
+              if (cx < w - 1) {
+                const n = cur + 1;
+                if (!visited[n] && isOuterWhite(n * 4)) { visited[n] = 1; queue[tail++] = n; }
+              }
+              if (cy > 0) {
+                const n = cur - w;
+                if (!visited[n] && isOuterWhite(n * 4)) { visited[n] = 1; queue[tail++] = n; }
+              }
+              if (cy < h - 1) {
+                const n = cur + w;
+                if (!visited[n] && isOuterWhite(n * 4)) { visited[n] = 1; queue[tail++] = n; }
+              }
+            }
+
+            // Soft 1px edge feathering on pixels adjacent to removed background
+            for (let y = 1; y < h - 1; y++) {
+              for (let x = 1; x < w - 1; x++) {
+                const i = y * w + x;
+                if (visited[i]) continue;
+                if (visited[i - 1] || visited[i + 1] || visited[i - w] || visited[i + w]) {
+                  const p = i * 4;
+                  const lum = 0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2];
+                  if (lum > 205) {
+                    const factor = Math.max(0, (255 - lum) / 50);
+                    data[p + 3] = Math.round(data[p + 3] * factor);
+                  }
+                }
+              }
+            }
+
+            ctx.putImageData(imgData, 0, 0);
+            resolve(canvas.toDataURL('image/png'));
+          };
+          img.onerror = () => resolve(dataUrl);
+          img.src = dataUrl;
+        });
+      }
+
+      function renderCardSwitcher() {
+        const select = document.getElementById('card-switcher');
+        select.innerHTML = '';
+        state.cards.forEach((card, idx) => {
+          const opt = document.createElement('option');
+          opt.value = card.id;
+          const name = (card.name.title && card.name.title !== 'NAME & TITLE') ? card.name.title : (card.label || `Friend ${idx + 1}`);
+          opt.textContent = `${idx + 1}. ${name}`;
+          opt.className = 'bg-slate-900 text-slate-100';
+          if (card.id === state.activeId) opt.selected = true;
+          select.appendChild(opt);
+        });
+      }
+
+      // ==================== RENDER LIVE PAGE & SIDEBAR ====================
+      function render() {
+        const c = currentCard();
+        renderCardSwitcher();
+
+        // 1. PROFILE BLOCK POSITION (center = profileX, profileY)
+        const pCont = document.getElementById('photo-unified-container');
+        pCont.style.left = (c.profileX - 170) + 'px';
+        pCont.style.top = (c.profileY - 170) + 'px';
+
+        // Photo
+        const photoImg = document.getElementById('el-photo-img');
+        const photoPh = document.getElementById('el-photo-placeholder');
+        if (c.photo.src) {
+          photoImg.src = c.photo.src;
+          photoImg.classList.remove('hidden');
+          photoPh.classList.add('hidden');
+          photoImg.style.width = '100%';
+          photoImg.style.height = '100%';
+          photoImg.style.objectFit = 'cover';
+          photoImg.style.transform = `translate(${c.photo.x}px, ${c.photo.y}px) scale(${c.photo.zoom / 100})`;
+        } else {
+          photoImg.src = '';
+          photoImg.classList.add('hidden');
+          photoPh.classList.remove('hidden');
+        }
+        document.getElementById('el-inner-ring').setAttribute('stroke', c.photo.ringColor);
+        document.getElementById('el-outer-ring').setAttribute('stroke', c.photo.ringColor);
+
+        document.getElementById('inp-photo-zoom').value = c.photo.zoom;
+        document.getElementById('val-photo-zoom').textContent = c.photo.zoom + '%';
+        document.getElementById('inp-photo-x').value = c.photo.x;
+        document.getElementById('val-photo-x').textContent = c.photo.x + 'px';
+        document.getElementById('inp-photo-y').value = c.photo.y;
+        document.getElementById('val-photo-y').textContent = c.photo.y + 'px';
+        document.getElementById('inp-profile-x').value = c.profileX;
+        document.getElementById('val-profile-x').textContent = c.profileX + 'px';
+        document.getElementById('inp-profile-y').value = c.profileY;
+        document.getElementById('val-profile-y').textContent = c.profileY + 'px';
+        document.getElementById('inp-ring-color').value = c.photo.ringColor;
+
+        // 2. CURVED CAPTION
+        const R = Math.max(120, Math.min(156, Number(c.curved.radius) || 132));
+        document.getElementById('captionArcPath').setAttribute('d', `M ${170 - R},170 A ${R},${R} 0 0,0 ${170 + R},170`);
+        const curvedNode = document.getElementById('el-curved-text-node');
+        document.getElementById('el-curved-textpath').textContent = c.curved.text;
+        curvedNode.setAttribute('font-size', c.curved.size);
+        curvedNode.setAttribute('fill', c.curved.color);
+
+        document.getElementById('inp-curved-text').value = c.curved.text;
+        document.getElementById('inp-curved-radius').value = R;
+        document.getElementById('val-curved-radius').textContent = R + 'px';
+        document.getElementById('inp-curved-size').value = c.curved.size;
+        document.getElementById('val-curved-size').textContent = c.curved.size + 'px';
+        document.getElementById('inp-curved-color').value = c.curved.color;
+
+        // 3. NAME & TITLE (aligned with profileX, placed cleanly right below curved text)
+        const nameWrap = document.getElementById('el-name-wrapper');
+        const nameTop = c.profileY + R + c.name.offsetY;
+        nameWrap.style.left = (c.profileX - 125) + 'px';
+        nameWrap.style.top = nameTop + 'px';
+
+        const nameTitleEl = document.getElementById('el-name-title');
+        const nameSubEl = document.getElementById('el-name-sub');
+        const dividerEl = document.getElementById('el-name-divider');
+        if (document.activeElement !== nameTitleEl) nameTitleEl.textContent = c.name.title;
+        if (document.activeElement !== nameSubEl) nameSubEl.textContent = c.name.sub;
+        nameTitleEl.style.fontSize = c.name.size + 'px';
+        nameTitleEl.style.color = c.name.color;
+        dividerEl.style.display = c.name.dividerShow ? 'block' : 'none';
+
+        document.getElementById('inp-name-title').value = c.name.title;
+        document.getElementById('inp-name-sub').value = c.name.sub;
+        document.getElementById('inp-name-offset').value = c.name.offsetY;
+        document.getElementById('val-name-offset').textContent = c.name.offsetY + 'px';
+        document.getElementById('inp-name-size').value = c.name.size;
+        document.getElementById('val-name-size').textContent = c.name.size + 'px';
+        document.getElementById('inp-name-color').value = c.name.color;
+        document.getElementById('inp-divider-show').checked = c.name.dividerShow;
+
+        // 4. MEMORIES SECTION (Ribbon + Message Area)
+        const ribbonWrap = document.getElementById('el-ribbon-wrapper');
+        const ribbonBox = document.getElementById('el-ribbon-box');
+        const ribbonText = document.getElementById('el-ribbon-text');
+        ribbonWrap.style.display = c.ribbon.show ? 'flex' : 'none';
+        ribbonWrap.style.top = c.ribbon.y + 'px';
+        ribbonBox.style.backgroundColor = c.ribbon.bg;
+        if (document.activeElement !== ribbonText) ribbonText.textContent = c.ribbon.text;
+        ribbonText.style.color = c.ribbon.color;
+
+        const msgWrap = document.getElementById('el-message-wrapper');
+        const msgEl = document.getElementById('el-message-text');
+        const linesEl = document.getElementById('el-handwriting-lines');
+        msgWrap.style.display = c.memories.show ? 'block' : 'none';
+        msgWrap.style.top = c.memories.y + 'px';
+        if (document.activeElement !== msgEl) msgEl.textContent = c.memories.text;
+        msgEl.style.fontFamily = c.memories.font;
+        msgEl.style.fontSize = c.memories.size + 'px';
+        msgEl.style.color = c.memories.color;
+
+        if (c.memories.linesStyle === 'none') {
+          linesEl.classList.add('hidden');
+        } else {
+          linesEl.classList.remove('hidden');
+          const gap = 36;
+          if (c.memories.linesStyle === 'solid') {
+            linesEl.style.backgroundImage = `repeating-linear-gradient(to bottom, transparent 0px, transparent ${gap - 1}px, #CBD5E1 ${gap - 1}px, #CBD5E1 ${gap}px)`;
+          } else {
+            linesEl.style.backgroundImage = `repeating-linear-gradient(to bottom, transparent 0px, transparent ${gap - 1}px, transparent ${gap - 1}px, transparent ${gap}px)`;
+            linesEl.innerHTML = '';
+            for (let ly = gap; ly < 470; ly += gap) {
+              const hr = document.createElement('div');
+              hr.style.cssText = `position:absolute;left:0;right:0;top:${ly}px;border-bottom:1.5px dotted #CBD5E1;`;
+              linesEl.appendChild(hr);
+            }
+          }
+          if (c.memories.linesStyle === 'solid') linesEl.innerHTML = '';
+        }
+
+        const anyMemVisible = c.ribbon.show || c.memories.show;
+        const btnAllMem = document.getElementById('btn-toggle-memories-all');
+        btnAllMem.textContent = anyMemVisible ? 'Remove Memories Section' : 'Restore Memories Section';
+        btnAllMem.className = anyMemVisible
+          ? 'w-full py-2 px-3 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 font-semibold text-xs transition'
+          : 'w-full py-2 px-3 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 font-semibold text-xs transition';
+
+        document.getElementById('inp-show-ribbon').checked = c.ribbon.show;
+        document.getElementById('inp-show-msg').checked = c.memories.show;
+        document.getElementById('inp-ribbon-text').value = c.ribbon.text;
+        document.getElementById('inp-ribbon-y').value = c.ribbon.y;
+        document.getElementById('val-ribbon-y').textContent = c.ribbon.y + 'px';
+        document.getElementById('inp-ribbon-bg').value = c.ribbon.bg;
+        document.getElementById('inp-ribbon-color').value = c.ribbon.color;
+        document.getElementById('inp-msg-text').value = c.memories.text;
+        document.getElementById('inp-msg-y').value = c.memories.y;
+        document.getElementById('val-msg-y').textContent = c.memories.y + 'px';
+        document.getElementById('inp-msg-font').value = c.memories.font;
+        document.getElementById('inp-lines-style').value = c.memories.linesStyle;
+        document.getElementById('inp-msg-size').value = c.memories.size;
+        document.getElementById('val-msg-size').textContent = c.memories.size + 'px';
+        document.getElementById('inp-msg-color').value = c.memories.color;
+
+        // 5. BOTTOM-RIGHT SEAMLESS LOGO
+        const logoCont = document.getElementById('el-logo-container');
+        const logoPng = document.getElementById('el-logo-png');
+        const logoSvg = document.getElementById('el-logo-svg');
+
+        logoCont.style.display = c.logo.show ? 'flex' : 'none';
+        logoCont.style.width = c.logo.size + 'px';
+        logoCont.style.height = c.logo.size + 'px';
+        logoCont.style.right = c.logo.right + 'px';
+        logoCont.style.bottom = c.logo.bottom + 'px';
+        logoCont.style.opacity = c.logo.opacity / 100;
+        logoCont.style.mixBlendMode = c.logo.blendMode;
+        logoCont.style.filter = c.logo.shadow ? 'drop-shadow(0 5px 10px rgba(15,23,42,0.22))' : 'none';
+
+        const isPng = c.logo.mode === 'png';
+        document.getElementById('logo-png-controls').classList.toggle('hidden', !isPng);
+        document.getElementById('logo-svg-controls').classList.toggle('hidden', isPng);
+        document.getElementById('btn-logo-mode-png').className = `py-1.5 rounded-md text-[11px] font-semibold transition ${isPng ? 'bg-sky-500 text-slate-950' : 'text-slate-400 hover:text-white'}`;
+        document.getElementById('btn-logo-mode-svg').className = `py-1.5 rounded-md text-[11px] font-semibold transition ${!isPng ? 'bg-sky-500 text-slate-950' : 'text-slate-400 hover:text-white'}`;
+
+        if (isPng) {
+          logoSvg.classList.add('hidden');
+          const activeLogoSrc = c.logo.removeWhiteBg ? (c.logo.processedSrc || c.logo.rawSrc) : c.logo.rawSrc;
+          if (activeLogoSrc) {
+            logoPng.src = activeLogoSrc;
+            logoPng.classList.remove('hidden');
+          } else {
+            logoPng.classList.add('hidden');
+          }
+        } else {
+          logoPng.classList.add('hidden');
+          logoSvg.classList.remove('hidden');
+          document.getElementById('el-logo-svg-uni').textContent = c.logo.uni;
+          document.getElementById('el-logo-svg-batch').textContent = c.logo.batch;
+          document.getElementById('el-logo-svg-num').textContent = c.logo.num;
+          document.getElementById('el-logo-svg-ribbon').textContent = c.logo.ribbon;
+        }
+
+        document.getElementById('inp-logo-show').checked = c.logo.show;
+        document.getElementById('inp-logo-remove-bg').checked = c.logo.removeWhiteBg;
+        document.getElementById('inp-logo-blend').value = c.logo.blendMode;
+        document.getElementById('inp-logo-opacity').value = c.logo.opacity;
+        document.getElementById('val-logo-opacity').textContent = c.logo.opacity + '%';
+        document.getElementById('inp-logo-shadow').checked = c.logo.shadow;
+        document.getElementById('inp-logo-size').value = c.logo.size;
+        document.getElementById('val-logo-size').textContent = c.logo.size + 'px';
+        document.getElementById('inp-logo-right').value = c.logo.right;
+        document.getElementById('val-logo-right').textContent = c.logo.right + 'px';
+        document.getElementById('inp-logo-bottom').value = c.logo.bottom;
+        document.getElementById('val-logo-bottom').textContent = c.logo.bottom + 'px';
+        document.getElementById('inp-logo-uni').value = c.logo.uni;
+        document.getElementById('inp-logo-batch').value = c.logo.batch;
+        document.getElementById('inp-logo-num').value = c.logo.num;
+        document.getElementById('inp-logo-ribbon').value = c.logo.ribbon;
+
+        // 6. FRAME & STYLE
+        document.getElementById('a4-page').style.backgroundColor = c.frame.pageBg;
+        document.getElementById('el-border-svg').style.display = c.frame.borderShow ? 'block' : 'none';
+        document.getElementById('el-border-outer').setAttribute('stroke', c.frame.borderOuter);
+        document.getElementById('el-border-inner').setAttribute('stroke', c.frame.borderInner);
+        document.getElementById('el-icon-code').style.display = c.frame.codeShow ? 'flex' : 'none';
+        document.getElementById('el-icon-code-span').style.color = c.frame.iconColor;
+        document.getElementById('el-icon-plane-tr').style.display = c.frame.planeTR ? 'block' : 'none';
+        document.getElementById('el-icon-plane-br').style.display = c.frame.planeBR ? 'block' : 'none';
+        document.querySelectorAll('.plane-stroke').forEach(p => p.setAttribute('stroke', c.frame.iconColor));
+
+        document.getElementById('inp-page-bg').value = c.frame.pageBg;
+        document.getElementById('inp-border-outer').value = c.frame.borderOuter;
+        document.getElementById('inp-border-inner').value = c.frame.borderInner;
+        document.getElementById('inp-border-show').checked = c.frame.borderShow;
+        document.getElementById('inp-icon-code-show').checked = c.frame.codeShow;
+        document.getElementById('inp-icon-plane-tr').checked = c.frame.planeTR;
+        document.getElementById('inp-icon-plane-br').checked = c.frame.planeBR;
+        document.getElementById('inp-icon-color').value = c.frame.iconColor;
+      }
+
+      // Bind Helper
+      function bind(id, evt, fn) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.addEventListener(evt, () => { fn(el); render(); saveState(); });
+      }
+
+      // Sidebar Bindings
+      bind('inp-photo-zoom', 'input', el => currentCard().photo.zoom = Number(el.value));
+      bind('inp-photo-x', 'input', el => currentCard().photo.x = Number(el.value));
+      bind('inp-photo-y', 'input', el => currentCard().photo.y = Number(el.value));
+      bind('inp-profile-x', 'input', el => currentCard().profileX = Number(el.value));
+      bind('inp-profile-y', 'input', el => currentCard().profileY = Number(el.value));
+      bind('inp-ring-color', 'input', el => currentCard().photo.ringColor = el.value);
+
+      bind('inp-curved-text', 'input', el => currentCard().curved.text = el.value);
+      bind('inp-curved-radius', 'input', el => currentCard().curved.radius = Number(el.value));
+      bind('inp-curved-size', 'input', el => currentCard().curved.size = Number(el.value));
+      bind('inp-curved-color', 'input', el => currentCard().curved.color = el.value);
+
+      bind('inp-name-title', 'input', el => currentCard().name.title = el.value);
+      bind('inp-name-sub', 'input', el => currentCard().name.sub = el.value);
+      bind('inp-name-offset', 'input', el => currentCard().name.offsetY = Number(el.value));
+      bind('inp-name-size', 'input', el => currentCard().name.size = Number(el.value));
+      bind('inp-name-color', 'input', el => currentCard().name.color = el.value);
+      bind('inp-divider-show', 'change', el => currentCard().name.dividerShow = el.checked);
+
+      bind('inp-show-ribbon', 'change', el => currentCard().ribbon.show = el.checked);
+      bind('inp-show-msg', 'change', el => currentCard().memories.show = el.checked);
+      bind('inp-ribbon-text', 'input', el => currentCard().ribbon.text = el.value);
+      bind('inp-ribbon-y', 'input', el => currentCard().ribbon.y = Number(el.value));
+      bind('inp-ribbon-bg', 'input', el => currentCard().ribbon.bg = el.value);
+      bind('inp-ribbon-color', 'input', el => currentCard().ribbon.color = el.value);
+
+      bind('inp-msg-text', 'input', el => currentCard().memories.text = el.value);
+      bind('inp-msg-y', 'input', el => currentCard().memories.y = Number(el.value));
+      bind('inp-msg-font', 'change', el => currentCard().memories.font = el.value);
+      bind('inp-lines-style', 'change', el => currentCard().memories.linesStyle = el.value);
+      bind('inp-msg-size', 'input', el => currentCard().memories.size = Number(el.value));
+      bind('inp-msg-color', 'input', el => currentCard().memories.color = el.value);
+
+      bind('inp-logo-show', 'change', el => currentCard().logo.show = el.checked);
+      bind('inp-logo-remove-bg', 'change', async el => {
+        currentCard().logo.removeWhiteBg = el.checked;
+        if (el.checked && currentCard().logo.rawSrc && !currentCard().logo.processedSrc) {
+          currentCard().logo.processedSrc = await processLogoWhiteBgRemoval(currentCard().logo.rawSrc);
+          render();
+          saveState();
+        }
+      });
+      bind('inp-logo-blend', 'change', el => currentCard().logo.blendMode = el.value);
+      bind('inp-logo-opacity', 'input', el => currentCard().logo.opacity = Number(el.value));
+      bind('inp-logo-shadow', 'change', el => currentCard().logo.shadow = el.checked);
+      bind('inp-logo-size', 'input', el => currentCard().logo.size = Number(el.value));
+      bind('inp-logo-right', 'input', el => currentCard().logo.right = Number(el.value));
+      bind('inp-logo-bottom', 'input', el => currentCard().logo.bottom = Number(el.value));
+      bind('inp-logo-uni', 'input', el => currentCard().logo.uni = el.value);
+      bind('inp-logo-batch', 'input', el => currentCard().logo.batch = el.value);
+      bind('inp-logo-num', 'input', el => currentCard().logo.num = el.value);
+      bind('inp-logo-ribbon', 'input', el => currentCard().logo.ribbon = el.value);
+
+      bind('inp-page-bg', 'input', el => currentCard().frame.pageBg = el.value);
+      bind('inp-border-outer', 'input', el => currentCard().frame.borderOuter = el.value);
+      bind('inp-border-inner', 'input', el => currentCard().frame.borderInner = el.value);
+      bind('inp-border-show', 'change', el => currentCard().frame.borderShow = el.checked);
+      bind('inp-icon-code-show', 'change', el => currentCard().frame.codeShow = el.checked);
+      bind('inp-icon-plane-tr', 'change', el => currentCard().frame.planeTR = el.checked);
+      bind('inp-icon-plane-br', 'change', el => currentCard().frame.planeBR = el.checked);
+      bind('inp-icon-color', 'input', el => currentCard().frame.iconColor = el.value);
+
+      // Removable Memories Buttons
+      document.getElementById('btn-toggle-memories-all').addEventListener('click', () => {
+        const c = currentCard();
+        const turnOn = !(c.ribbon.show || c.memories.show);
+        c.ribbon.show = turnOn;
+        c.memories.show = turnOn;
+        render(); saveState();
+        showToast(turnOn ? 'Memories section restored!' : 'Memories section removed.', 'info');
+      });
+      document.getElementById('btn-hover-remove-ribbon').addEventListener('click', () => {
+        currentCard().ribbon.show = false;
+        render(); saveState();
+        showToast('Ribbon removed (restore in Memories tab).', 'info');
+      });
+      document.getElementById('btn-hover-remove-msg').addEventListener('click', () => {
+        currentCard().memories.show = false;
+        render(); saveState();
+        showToast('Message area removed (restore in Memories tab).', 'info');
+      });
+
+      // Inline Contenteditable Sync
+      document.getElementById('el-name-title').addEventListener('input', e => {
+        currentCard().name.title = e.target.textContent;
+        document.getElementById('inp-name-title').value = currentCard().name.title;
+        renderCardSwitcher(); saveState();
+      });
+      document.getElementById('el-name-sub').addEventListener('input', e => {
+        currentCard().name.sub = e.target.textContent;
+        document.getElementById('inp-name-sub').value = currentCard().name.sub;
+        saveState();
+      });
+      document.getElementById('el-ribbon-text').addEventListener('input', e => {
+        currentCard().ribbon.text = e.target.textContent;
+        document.getElementById('inp-ribbon-text').value = currentCard().ribbon.text;
+        saveState();
+      });
+      document.getElementById('el-message-text').addEventListener('input', e => {
+        currentCard().memories.text = e.target.textContent;
+        document.getElementById('inp-msg-text').value = currentCard().memories.text;
+        saveState();
+      });
+
+      // Tabs
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const target = btn.dataset.tab;
+          document.querySelectorAll('.tab-btn').forEach(b => {
+            const active = b.dataset.tab === target;
+            b.className = `tab-btn py-2 px-1 rounded-lg text-[11px] font-semibold transition ${
+              active ? 'bg-sky-500/20 text-sky-300 border border-sky-500/30' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/70'
+            }`;
+          });
+          document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('hidden', p.id !== 'tab-' + target));
+        });
+      });
+
+      // Logo Mode Switch
+      document.getElementById('btn-logo-mode-png').addEventListener('click', () => { currentCard().logo.mode = 'png'; render(); saveState(); });
+      document.getElementById('btn-logo-mode-svg').addEventListener('click', () => { currentCard().logo.mode = 'svg'; render(); saveState(); });
+
+      // File Reader
+      function readFileAsDataUrl(file, cb) {
+        if (!file || !file.type.startsWith('image/')) { showToast('Please select a valid image file.', 'warn'); return; }
+        const r = new FileReader();
+        r.onload = e => cb(e.target.result);
+        r.readAsDataURL(file);
+      }
+
+      // Photo Upload & Drag-Drop
+      const photoFileInput = document.getElementById('inp-photo-file');
+      const photoDropzone = document.getElementById('photo-dropzone');
+      photoFileInput.addEventListener('change', e => {
+        const f = e.target.files[0];
+        if (f) readFileAsDataUrl(f, url => {
+          const p = currentCard().photo;
+          p.src = url; p.zoom = 100; p.x = 0; p.y = 0;
+          render(); saveState();
+          showToast('Friend photo uploaded! Drag inside circle to adjust.', 'success');
+        });
+        e.target.value = '';
+      });
+
+      let didDragPhoto = false;
+      photoDropzone.addEventListener('click', () => {
+        if (didDragPhoto) { didDragPhoto = false; return; }
+        if (!currentCard().photo.src) photoFileInput.click();
+      });
+      photoDropzone.addEventListener('dragover', e => { e.preventDefault(); photoDropzone.style.boxShadow = '0 0 0 4px rgba(56,189,248,0.75)'; });
+      photoDropzone.addEventListener('dragleave', () => { photoDropzone.style.boxShadow = 'none'; });
+      photoDropzone.addEventListener('drop', e => {
+        e.preventDefault(); photoDropzone.style.boxShadow = 'none';
+        const f = e.dataTransfer.files[0];
+        if (f) readFileAsDataUrl(f, url => {
+          const p = currentCard().photo;
+          p.src = url; p.zoom = 100; p.x = 0; p.y = 0;
+          render(); saveState();
+          showToast('Photo dropped into circle!', 'success');
+        });
+      });
+
+      // Photo Panning
+      let draggingPhoto = false, pStartX = 0, pStartY = 0, pOrigX = 0, pOrigY = 0;
+      const photoImgEl = document.getElementById('el-photo-img');
+      photoImgEl.addEventListener('mousedown', e => {
+        if (!currentCard().photo.src) return;
+        e.preventDefault(); draggingPhoto = true; didDragPhoto = false;
+        pStartX = e.clientX; pStartY = e.clientY; pOrigX = currentCard().photo.x; pOrigY = currentCard().photo.y;
+      });
+      window.addEventListener('mousemove', e => {
+        if (!draggingPhoto) return;
+        const dx = e.clientX - pStartX, dy = e.clientY - pStartY;
+        if (Math.abs(dx) > 3 || Math.abs(dy) > 3) didDragPhoto = true;
+        currentCard().photo.x = Math.max(-140, Math.min(140, Math.round(pOrigX + dx)));
+        currentCard().photo.y = Math.max(-140, Math.min(140, Math.round(pOrigY + dy)));
+        render();
+      });
+      window.addEventListener('mouseup', () => { if (draggingPhoto) { draggingPhoto = false; saveState(); } });
+
+      document.getElementById('btn-reset-photo').addEventListener('click', () => {
+        const p = currentCard().photo; p.zoom = 100; p.x = 0; p.y = 0; render(); saveState();
+      });
+      document.getElementById('btn-remove-photo').addEventListener('click', () => {
+        currentCard().photo.src = ''; render(); saveState();
+      });
+
+      // Custom Logo Upload & Auto White-BG Removal
+      async function handleLogoUpload(file) {
+        readFileAsDataUrl(file, async rawUrl => {
+          const l = currentCard().logo;
+          l.rawSrc = rawUrl;
+          l.mode = 'png';
+          showToast('Processing seamless transparent logo...', 'info');
+          l.processedSrc = await processLogoWhiteBgRemoval(rawUrl);
+          render(); saveState();
+          showToast('Logo blended seamlessly with page!', 'success');
+        });
+      }
+      const logoFileInput = document.getElementById('inp-logo-file');
+      const logoDropzone = document.getElementById('logo-dropzone');
+      logoFileInput.addEventListener('change', e => {
+        if (e.target.files[0]) handleLogoUpload(e.target.files[0]);
+        e.target.value = '';
+      });
+      logoDropzone.addEventListener('dragover', e => { e.preventDefault(); logoDropzone.classList.add('border-sky-400', 'bg-sky-500/20'); });
+      logoDropzone.addEventListener('dragleave', () => { logoDropzone.classList.remove('border-sky-400', 'bg-sky-500/20'); });
+      logoDropzone.addEventListener('drop', e => {
+        e.preventDefault(); logoDropzone.classList.remove('border-sky-400', 'bg-sky-500/20');
+        if (e.dataTransfer.files[0]) handleLogoUpload(e.dataTransfer.files[0]);
+      });
+      document.getElementById('btn-clear-logo-png').addEventListener('click', () => {
+        currentCard().logo.rawSrc = ''; currentCard().logo.processedSrc = ''; render(); saveState();
+      });
+
+      // Drag Logo Directly on Page to Adjust Margins
+      let draggingLogo = false, lStartX = 0, lStartY = 0, lOrigR = 0, lOrigB = 0;
+      const logoContEl = document.getElementById('el-logo-container');
+      logoContEl.addEventListener('mousedown', e => {
+        e.preventDefault(); draggingLogo = true;
+        lStartX = e.clientX; lStartY = e.clientY;
+        lOrigR = currentCard().logo.right; lOrigB = currentCard().logo.bottom;
+      });
+      window.addEventListener('mousemove', e => {
+        if (!draggingLogo) return;
+        const scale = getCurrentScale();
+        const dx = (e.clientX - lStartX) / scale;
+        const dy = (e.clientY - lStartY) / scale;
+        currentCard().logo.right = Math.max(35, Math.min(180, Math.round(lOrigR - dx)));
+        currentCard().logo.bottom = Math.max(30, Math.min(160, Math.round(lOrigB - dy)));
+        render();
+      });
+      window.addEventListener('mouseup', () => { if (draggingLogo) { draggingLogo = false; saveState(); } });
+
+      // Multi-Friend Card Deck
+      document.getElementById('card-switcher').addEventListener('change', e => { state.activeId = e.target.value; render(); saveState(); });
+      document.getElementById('btn-new-card').addEventListener('click', () => {
+        const nc = createDefaultCard(`Friend ${state.cards.length + 1}`);
+        state.cards.push(nc); state.activeId = nc.id; render(); saveState();
+        showToast('New friend card created!', 'success');
+      });
+      document.getElementById('btn-dup-card').addEventListener('click', () => {
+        const copy = JSON.parse(JSON.stringify(currentCard()));
+        copy.id = 'card_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+        copy.label = `Friend ${state.cards.length + 1}`;
+        copy.photo.src = ''; copy.photo.x = 0; copy.photo.y = 0; copy.photo.zoom = 100;
+        copy.name.title = 'NAME & TITLE'; copy.name.sub = '';
+        state.cards.push(copy); state.activeId = copy.id; render(); saveState();
+        showToast('Duplicated layout & logo for next friend!', 'success');
+      });
+      document.getElementById('btn-del-card').addEventListener('click', () => {
+        if (state.cards.length <= 1) { showToast('At least one card must remain.', 'warn'); return; }
+        showConfirm('Delete Friend Card?', 'This will permanently remove this friend card.', () => {
+          const idx = state.cards.findIndex(c => c.id === state.activeId);
+          state.cards.splice(idx, 1);
+          state.activeId = state.cards[Math.max(0, idx - 1)].id;
+          render(); saveState(); showToast('Card deleted.', 'info');
+        });
+      });
+      document.getElementById('btn-reset-card').addEventListener('click', () => {
+        showConfirm('Reset Current Card?', 'All layout positions, texts, and colors will reset to default.', () => {
+          const idx = state.cards.findIndex(c => c.id === state.activeId);
+          const fresh = createDefaultCard(state.cards[idx].label);
+          fresh.id = state.activeId;
+          state.cards[idx] = fresh;
+          render(); saveState(); showToast('Reset to default.', 'info');
+        });
+      });
+
+      // Zoom Controls
+      function getCurrentScale() {
+        const viewport = document.getElementById('canvas-viewport');
+        if (state.zoomMode === 'fit') {
+          const availW = viewport.clientWidth - 48;
+          const availH = viewport.clientHeight - 48;
+          return Math.max(0.35, Math.min(availW / A4_W, availH / A4_H, 1));
+        }
+        return (state.zoomPct || 75) / 100;
+      }
+
+      function applyCanvasZoom() {
+        const scale = getCurrentScale();
+        const page = document.getElementById('a4-page');
+        const wrapper = document.getElementById('canvas-scale-wrapper');
+        page.style.transform = `scale(${scale})`;
+        wrapper.style.width = Math.round(A4_W * scale) + 'px';
+        wrapper.style.height = Math.round(A4_H * scale) + 'px';
+
+        const pct = Math.round(scale * 100);
+        document.getElementById('inp-zoom-slider').value = pct;
+        document.getElementById('val-zoom-pct').textContent = state.zoomMode === 'fit' ? 'Fit' : pct + '%';
+        document.getElementById('btn-zoom-fit').className = state.zoomMode === 'fit'
+          ? 'px-2 py-0.5 rounded-md bg-sky-500 text-slate-950 font-semibold transition'
+          : 'px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 hover:text-white transition';
+      }
+
+      document.getElementById('btn-zoom-fit').addEventListener('click', () => { state.zoomMode = 'fit'; applyCanvasZoom(); });
+      document.getElementById('inp-zoom-slider').addEventListener('input', e => {
+        state.zoomMode = 'custom'; state.zoomPct = Number(e.target.value); applyCanvasZoom();
+      });
+      window.addEventListener('resize', applyCanvasZoom);
+
+      // ==================== 3x NATIVE HTML5 CANVAS 2D RENDERER (FOR CRISP A4 PDF & PNG) ====================
+      function loadImage(src) {
+        return new Promise((resolve, reject) => {
+          const img = new Image();
+          img.crossOrigin = 'anonymous';
+          img.onload = () => resolve(img);
+          img.onerror = reject;
+          img.src = src;
+        });
+      }
+
+      async function renderPageToHighResCanvas() {
+        const c = currentCard();
+        const SCALE = 3; // 2382 x 3369 px exact 3x A4
+        const canvas = document.createElement('canvas');
+        canvas.width = A4_W * SCALE;
+        canvas.height = A4_H * SCALE;
+        const ctx = canvas.getContext('2d');
+        ctx.scale(SCALE, SCALE);
+
+        // 1. Page Background
+        ctx.fillStyle = c.frame.pageBg || '#FFFFFF';
+        ctx.fillRect(0, 0, A4_W, A4_H);
+
+        // 2. Double Border Frame
+        if (c.frame.borderShow) {
+          ctx.lineCap = 'square';
+          ctx.strokeStyle = c.frame.borderOuter;
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.moveTo(102, 28); ctx.lineTo(704, 28);
+          ctx.moveTo(766, 92); ctx.lineTo(766, 1032);
+          ctx.moveTo(28, 1095); ctx.lineTo(696, 1095);
+          ctx.moveTo(28, 92); ctx.lineTo(28, 1095);
+          ctx.stroke();
+
+          ctx.strokeStyle = c.frame.borderInner;
+          ctx.lineWidth = 1.35;
+          ctx.beginPath();
+          ctx.moveTo(102, 36); ctx.lineTo(704, 36);
+          ctx.moveTo(758, 92); ctx.lineTo(758, 1032);
+          ctx.moveTo(36, 1087); ctx.lineTo(696, 1087);
+          ctx.moveTo(36, 92); ctx.lineTo(36, 1087);
+          ctx.stroke();
+        }
+
+        // 3. Top-Left </> Icon
+        if (c.frame.codeShow) {
+          ctx.save();
+          ctx.fillStyle = c.frame.iconColor;
+          ctx.font = '400 36px monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('</>', 58, 49);
+          ctx.restore();
+        }
+
+        // 4. Paper Planes Helper
+        function drawPaperPlane(ox, oy) {
+          ctx.save();
+          ctx.translate(ox, oy);
+          ctx.strokeStyle = c.frame.iconColor;
+          ctx.lineWidth = 1.3;
+          ctx.setLineDash([3, 3]);
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(8, 58);
+          ctx.bezierCurveTo(16, 56, 22, 48, 17, 42);
+          ctx.bezierCurveTo(13, 38, 8, 44, 13, 49);
+          ctx.bezierCurveTo(20, 55, 32, 48, 40, 40);
+          ctx.stroke();
+
+          ctx.setLineDash([]);
+          ctx.lineWidth = 1.6;
+          ctx.lineJoin = 'round';
+          ctx.fillStyle = '#FFFFFF';
+          ctx.beginPath();
+          ctx.moveTo(28, 24); ctx.lineTo(74, 8); ctx.lineTo(56, 48); ctx.lineTo(43, 37); ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(74, 8); ctx.lineTo(43, 37); ctx.lineTo(42, 46); ctx.lineTo(49, 42);
+          ctx.stroke();
+          ctx.restore();
+        }
+        if (c.frame.planeTR) drawPaperPlane(A4_W - 96, 18);
+        if (c.frame.planeBR) drawPaperPlane(A4_W - 94, A4_H - 82);
+
+        // 5. Profile Photo Circle + Double Rings
+        const cx = c.profileX;
+        const cy = c.profileY;
+        const r = 96;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.closePath();
+        ctx.fillStyle = '#242F35';
+        ctx.fill();
+        ctx.clip();
+
+        if (c.photo.src) {
+          try {
+            const pImg = await loadImage(c.photo.src);
+            const dia = r * 2;
+            const imgAspect = pImg.naturalWidth / pImg.naturalHeight;
+            let drawW = dia, drawH = dia;
+            if (imgAspect > 1) drawW = dia * imgAspect;
+            else drawH = dia / imgAspect;
+            const z = c.photo.zoom / 100;
+            drawW *= z; drawH *= z;
+            ctx.drawImage(pImg, cx - drawW / 2 + c.photo.x, cy - drawH / 2 + c.photo.y, drawW, drawH);
+          } catch (e) {}
+        }
+        ctx.restore();
+
+        // Rings
+        ctx.beginPath(); ctx.arc(cx, cy, 96, 0, Math.PI * 2);
+        ctx.strokeStyle = c.photo.ringColor; ctx.lineWidth = 1.5; ctx.stroke();
+
+        ctx.beginPath(); ctx.arc(cx, cy, 99.5, 0, Math.PI * 2);
+        ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 5.5; ctx.stroke();
+
+        ctx.beginPath(); ctx.arc(cx, cy, 105, 0, Math.PI * 2);
+        ctx.strokeStyle = c.photo.ringColor; ctx.lineWidth = 4.5; ctx.stroke();
+
+        // 6. Exact Curved Bottom Text Letter-by-Letter Along Bottom Arc
+        const R = Math.max(120, Math.min(156, Number(c.curved.radius) || 132));
+        const curvedStr = c.curved.text || '';
+        if (curvedStr.length > 0) {
+          ctx.save();
+          ctx.font = `500 ${c.curved.size}px Inter, sans-serif`;
+          ctx.fillStyle = c.curved.color;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'alphabetic';
+
+          const chars = Array.from(curvedStr);
+          const widths = chars.map(ch => ctx.measureText(ch).width + 0.4);
+          const totalW = widths.reduce((a, b) => a + b, 0);
+          const totalAngle = totalW / R;
+          let angle = Math.PI / 2 + totalAngle / 2; // Left-to-right along bottom arc
+
+          for (let i = 0; i < chars.length; i++) {
+            const halfAng = (widths[i] / 2) / R;
+            angle -= halfAng;
+            ctx.save();
+            ctx.translate(cx + R * Math.cos(angle), cy + R * Math.sin(angle));
+            ctx.rotate(angle - Math.PI / 2);
+            ctx.fillText(chars[i], 0, 0);
+            ctx.restore();
+            angle -= halfAng;
+          }
+          ctx.restore();
+        }
+
+        // 7. Divider Line & NAME & TITLE
+        const nameTop = cy + R + c.name.offsetY;
+        if (c.name.dividerShow) {
+          ctx.strokeStyle = '#CBD5E1';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(cx - 105, nameTop);
+          ctx.lineTo(cx + 105, nameTop);
+          ctx.stroke();
+        }
+
+        ctx.save();
+        ctx.fillStyle = c.name.color;
+        ctx.font = `500 ${c.name.size}px Montserrat, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        const titleUpper = (c.name.title || '').toUpperCase();
+        // Letter spacing simulation for Montserrat
+        drawTrackedText(ctx, titleUpper, cx, nameTop + 10, c.name.size * 0.14);
+        if (c.name.sub) {
+          ctx.fillStyle = '#64748B';
+          ctx.font = '400 12px Inter, sans-serif';
+          ctx.fillText(c.name.sub, cx, nameTop + 14 + c.name.size);
+        }
+        ctx.restore();
+
+        // 8. FAREWELL & MEMORIES Ribbon Banner
+        if (c.ribbon.show) {
+          const rx = 352, ry = c.ribbon.y, rw = 372, rh = 44;
+          ctx.save();
+          ctx.fillStyle = c.ribbon.bg;
+          ctx.beginPath();
+          ctx.moveTo(rx, ry);
+          ctx.lineTo(rx + rw, ry);
+          ctx.lineTo(rx + rw - 14, ry + rh / 2);
+          ctx.lineTo(rx + rw, ry + rh);
+          ctx.lineTo(rx, ry + rh);
+          ctx.lineTo(rx + 14, ry + rh / 2);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.fillStyle = c.ribbon.color;
+          ctx.font = '500 20px Montserrat, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          drawTrackedText(ctx, (c.ribbon.text || '').toUpperCase(), rx + rw / 2, ry + rh / 2 + 1, 2.2);
+          ctx.restore();
+        }
+
+        // 9. Memories Message Area & Handwriting Lines
+        if (c.memories.show) {
+          const mx = 64, my = c.memories.y, mw = 666, mh = 480;
+          if (c.memories.linesStyle !== 'none') {
+            ctx.save();
+            ctx.strokeStyle = '#CBD5E1';
+            ctx.lineWidth = 1;
+            if (c.memories.linesStyle === 'dotted') ctx.setLineDash([2, 4]);
+            for (let ly = 36; ly < mh; ly += 36) {
+              ctx.beginPath();
+              ctx.moveTo(mx, my + ly);
+              ctx.lineTo(mx + mw, my + ly);
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
+
+          if (c.memories.text) {
+            ctx.save();
+            ctx.fillStyle = c.memories.color;
+            ctx.font = `400 ${c.memories.size}px ${c.memories.font}`;
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'top';
+            const lineH = c.memories.size * 1.85;
+            let cursorY = my + 4;
+            const paragraphs = c.memories.text.split('\n');
+            for (const para of paragraphs) {
+              const words = para.split(' ');
+              let line = '';
+              for (const word of words) {
+                const test = line ? line + ' ' + word : word;
+                if (ctx.measureText(test).width > mw - 16 && line) {
+                  ctx.fillText(line, mx + 8, cursorY);
+                  line = word;
+                  cursorY += lineH;
+                } else {
+                  line = test;
+                }
+              }
+              ctx.fillText(line, mx + 8, cursorY);
+              cursorY += lineH;
+              if (cursorY > my + mh) break;
+            }
+            ctx.restore();
+          }
+        }
+
+        // 10. Bottom-Right Seamless Logo
+        if (c.logo.show) {
+          const lSize = c.logo.size;
+          const lx = A4_W - c.logo.right - lSize;
+          const ly = A4_H - c.logo.bottom - lSize;
+
+          let logoImg = null;
+          if (c.logo.mode === 'png') {
+            const src = c.logo.removeWhiteBg ? (c.logo.processedSrc || c.logo.rawSrc) : c.logo.rawSrc;
+            if (src) {
+              try { logoImg = await loadImage(src); } catch (e) {}
+            }
+          } else {
+            // Rasterize built-in SVG emblem cleanly
+            const svgEl = document.getElementById('el-logo-svg');
+            const xml = new XMLSerializer().serializeToString(svgEl);
+            const svgUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml);
+            try { logoImg = await loadImage(svgUrl); } catch (e) {}
+          }
+
+          if (logoImg) {
+            ctx.save();
+            ctx.globalAlpha = c.logo.opacity / 100;
+            ctx.globalCompositeOperation = c.logo.blendMode === 'normal' ? 'source-over' : c.logo.blendMode;
+            if (c.logo.shadow) {
+              ctx.shadowColor = 'rgba(15, 23, 42, 0.22)';
+              ctx.shadowBlur = 12;
+              ctx.shadowOffsetY = 5;
+            }
+            const aspect = (logoImg.naturalWidth || lSize) / (logoImg.naturalHeight || lSize);
+            let dw = lSize, dh = lSize;
+            if (aspect > 1) dh = lSize / aspect;
+            else dw = lSize * aspect;
+            ctx.drawImage(logoImg, lx + (lSize - dw) / 2, ly + (lSize - dh) / 2, dw, dh);
+            ctx.restore();
+          }
+        }
+
+        return canvas;
+      }
+
+      function drawTrackedText(ctx, text, x, y, tracking) {
+        if (!text) return;
+        const chars = Array.from(text);
+        const totalW = chars.reduce((sum, ch) => sum + ctx.measureText(ch).width, 0) + tracking * Math.max(0, chars.length - 1);
+        let curX = x - totalW / 2;
+        ctx.textAlign = 'left';
+        for (const ch of chars) {
+          ctx.fillText(ch, curX, y);
+          curX += ctx.measureText(ch).width + tracking;
+        }
+      }
+
+      function getSafeFileName() {
+        const raw = (currentCard().name.title || 'Friend').trim();
+        return raw.replace(/[^a-z0-9_\-]+/gi, '_').replace(/^_+|_+$/g, '') || 'Friend';
+      }
+
+      // Export Direct Single-Page A4 PDF (jsPDF)
+      document.getElementById('btn-export-pdf').addEventListener('click', async () => {
+        if (document.activeElement) document.activeElement.blur();
+        showToast('Generating Crisp 3x Single-Page A4 PDF...', 'info');
+        try {
+          const canvas = await renderPageToHighResCanvas();
+          const imgData = canvas.toDataURL('image/jpeg', 0.96);
+          const { jsPDF } = window.jspdf;
+          const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+          pdf.addImage(imgData, 'JPEG', 0, 0, 210, 297, undefined, 'FAST');
+          pdf.save(`Mighty41_Farewell_${getSafeFileName()}.pdf`);
+          showToast('Single-Page A4 PDF downloaded!', 'success');
+        } catch (err) {
+          console.error(err);
+          showToast('PDF export failed. Try Print → Save as PDF.', 'error');
+        }
+      });
+
+      // Export 3x High-Res PNG
+      document.getElementById('btn-export-png').addEventListener('click', async () => {
+        if (document.activeElement) document.activeElement.blur();
+        showToast('Generating Crisp 3x High-Res PNG...', 'info');
+        try {
+          const canvas = await renderPageToHighResCanvas();
+          const link = document.createElement('a');
+          link.download = `Mighty41_Farewell_${getSafeFileName()}.png`;
+          link.href = canvas.toDataURL('image/png', 1.0);
+          link.click();
+          showToast('High-Res A4 PNG downloaded!', 'success');
+        } catch (err) {
+          console.error(err);
+          showToast('PNG export failed.', 'error');
+        }
+      });
+
+      // Clean Single-Page A4 Print
+      document.getElementById('btn-print').addEventListener('click', () => {
+        if (document.activeElement) document.activeElement.blur();
+        const page = document.getElementById('a4-page');
+        const printStage = document.getElementById('print-stage');
+        const origParent = page.parentElement;
+        printStage.appendChild(page);
+        window.print();
+        origParent.appendChild(page);
+        applyCanvasZoom();
+      });
+
+      // Init
+      loadState();
+      render();
+      applyCanvasZoom();
+    })();
+  </script>
+</body>
+</html>
